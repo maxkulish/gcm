@@ -203,3 +203,45 @@ config has `gemini-3.1-flash-lite` enabled for google, and
 google. Enabled: gemini-3.1-flash-lite") - that error path works well.
 `ProviderId::Google.default_model()` is nonetheless `gemini-3.5-flash-lite`
 (`identity.rs:456`), so the shipped default and the enabled list disagree.
+
+## CLO-801 live checks (gcm 0.8.8)
+
+On 2026-11-21, the owner ran the live checks from PR #97 with gcm
+`0.8.8+e35d693` on the same 515-file tree (`f2e2ad0`, rebuilt as in
+Reproduction). Each run used `--plan-only --json` with `GCM_LOG_LEVEL=debug`,
+and gcm sent the same grouping prompt of about 325 KB.
+
+| Check | Provider and model | Result | Groups | Paths (unique) | Wall time | `plan reply:` |
+|---|---|---|---|---|---|---|
+| AC10 | vertex, `gemini-3.5-flash-lite`, `GCM_CONTEXT_WINDOW_TOKENS=1048576` | pass | 2 | 515 (515) | 11.8s | 515 index refs, 0 path refs |
+| AC11 | anthropic, `claude-haiku-4-5` | pass | 2 | 515 (515) | 15.8s | 515 index refs, 0 path refs |
+| Ollama | ollama, `deepseek-v4.1-flash:cloud`, `GCM_CONTEXT_WINDOW_TOKENS=1048576` | pass in 5 of 6 runs | - | 515 (515) in each passing run | 8.8s in the failing run | 515 index refs, 0 path refs in each passing run |
+
+Every passing run returned `mode: plan_only`, `cached: false` and no
+`fallback`. The 85s grouping call measured above fell to 11.8s on Vertex.
+Anthropic returned a complete plan under the existing `max_tokens: 4096`, with
+no truncation.
+
+The Ollama replies were small. A logging proxy captured five of the six runs:
+each reply ended with `done_reason: stop` and held 1731 to 2976 output tokens,
+against about 36K tokens for a reply that repeats every path.
+
+The first Ollama run failed with `plan parse error: could not extract a commit
+plan from the response` and fell back to a single commit. That run was not
+captured, and gcm does not log the reply text on a parse failure, so its cause
+is unknown. The five runs that followed used the same command and passed.
+
+Three setup problems stopped earlier attempts before the check. None of them
+came from CLO-801:
+
+- `gemini-3.1-flash-lite` was not enabled for vertex in the owner's config, so
+  gcm refused the model before it sent a request.
+- An Anthropic API key that was not scoped to a workspace got HTTP 400: such a
+  key needs the `anthropic-workspace-id` header, and gcm does not send it. A
+  key scoped to a workspace worked.
+- gcm did not know the context window of `deepseek-v4.1-flash:cloud`, assumed
+  32768 tokens, and sent no grouping request. `ollama show` reports 1048576.
+
+In the Ollama preflight refusal and in the Anthropic HTTP 400, the JSON
+envelope reported `status: plan`, `mode: single` and `fallback: null`. The
+reason for the single commit appeared only on stderr.
