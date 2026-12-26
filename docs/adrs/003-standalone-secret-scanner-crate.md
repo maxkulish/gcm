@@ -34,7 +34,7 @@ ADR-002 lists these items as public API. They are removed because they expose en
 ## Consequences
 
 - (+) One engine for all consumers, and no way for a scanned text to ask for an exception.
-- (+) Results are identical to gcm 0.8.8. `tests/secret_scan_compat.rs` pins them.
+- (+) The move itself changed no result: with `leakmask` 0.1, all results were identical to gcm 0.8.8. Since the pin of 0.2 they differ on purpose, because 0.2 finds more secrets. `tests/secret_scan_compat.rs` pins the results of the current commit.
 - (−) A change that affects both sides needs two PRs, and gcm gets a fix only when its pinned commit moves.
 - (−) A dependency that exists only in Git blocks `cargo publish`. gcm has `publish = false`, so this has no effect today.
-- (−) The confirmed defects of the engine move with it. Fixing them is the next milestone, before new detection and before another production consumer. The design document lists them.
+- (−) The confirmed defects of the engine moved with it. Fixing them comes before new detection and before another production consumer. The design document lists them and their state.
