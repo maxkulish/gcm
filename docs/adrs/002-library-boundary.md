@@ -1,6 +1,6 @@
 # ADR-002: gcm Library Boundary — Crate Shape, Sync/Async Seam, and Config Boundary
 
-**Status:** Accepted, surface amended 2026-07-27 (see [Amendment](#amendment-2026-07-27-library-surface-widened))
+**Status:** Accepted, surface amended 2026-07-27 (see [Amendment](#amendment-2026-07-27-library-surface-widened)); the secret scanner part is amended by [ADR-003](003-standalone-secret-scanner-crate.md)
 **Date:** 2026-07-27
 **Linear Task:** [CLO-594](https://linear.app/cloud-ai/issue/CLO-594) — Lock the gcm library boundary, the sync/async seam and the config shape (ADR)
 **Design Doc:** N/A (this ADR is the design artifact; driven by [discovery report](../discovery/clo-594.md))
