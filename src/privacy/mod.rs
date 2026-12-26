@@ -1,5 +1,5 @@
 pub mod detect;
-pub mod entropy;
+mod policy;
 pub mod rules;
 
 use std::fmt;

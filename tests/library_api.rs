@@ -32,8 +32,31 @@ fn abort_mode_from_caller_supplied_env_map() {
     assert!(matches!(err, Err(ScanError::SecretDetected { count: 1 })));
 }
 
+/// The value matches no other detector, so the test fails if the custom rule is
+/// ignored. The vendored token shows that a custom pack replaces the vendored one.
 #[test]
-fn custom_rule_pack_compiles_and_matches() {
+fn custom_rule_pack_replaces_the_vendored_rules() {
+    let pack = r#"
+[[rules]]
+id = "acme-key"
+regex = 'acme_[0-9a-f]{12}'
+"#;
+    let engine = rules::RuleEngine::compile(pack).expect("custom pack compiles");
+    assert_eq!(engine.len(), 1);
+
+    let custom = "see acme_0123456789ab\n";
+    let vendored = "see AKIAABCDEFGHIJKLMNOP\n";
+    assert_eq!(detect::secret_ranges(custom, &engine), vec![4..21]);
+    assert!(detect::secret_ranges(vendored, &engine).is_empty());
+
+    let default = rules::vendored().expect("vendored rule pack parses");
+    assert!(detect::secret_ranges(custom, default).is_empty());
+    assert_eq!(detect::secret_ranges(vendored, default), vec![4..24]);
+}
+
+/// Kept from 0.8.8: this pack has a field that no version reads.
+#[test]
+fn custom_rule_pack_with_an_unknown_field_compiles() {
     let pack = r#"
 [[rules]]
 id = "custom_api_key"
@@ -44,8 +67,7 @@ entropy = 2.5
 "#;
 
     let engine = rules::RuleEngine::compile(pack).expect("custom pack compiles");
-    let text = "my_api_key=abcd1234EFGH\n";
-    let ranges = detect::secret_ranges(text, &engine);
+    let ranges = detect::secret_ranges("my_api_key=abcd1234EFGH\n", &engine);
     assert_eq!(ranges.len(), 1);
 }
 

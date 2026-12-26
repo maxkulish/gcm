@@ -2,7 +2,8 @@
 //!
 //! Exposes reusable, transport-free building blocks for in-org consumers:
 //!
-//! - `gcm::privacy` — secret scanning (CLO-595)
+//! - `gcm::privacy` — secret scanning with the policy of gcm, on top of the
+//!   `leakmask` crate (CLO-595)
 //! - `gcm::provider` — provider identity, model resolution, and the injectable
 //!   model registry (CLO-596)
 //! - `gcm::config` — persisted configuration types and pure helpers (CLO-597)
@@ -10,7 +11,8 @@
 //!
 //! The CLI lives in the `gcm` binary target; this crate carries no `clap`,
 //! `cliclack`, or HTTP transport unless the `cli` feature is enabled.
-//! See `docs/adrs/002-library-boundary.md`.
+//! See `docs/adrs/002-library-boundary.md` and
+//! `docs/adrs/003-standalone-secret-scanner-crate.md`.
 //!
 //! ```rust
 //! use gcm::privacy::{rules, ScanError, Scanner, SecretScanMode};

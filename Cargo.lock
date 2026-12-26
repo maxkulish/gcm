@@ -327,7 +327,7 @@ dependencies = [
  "clap",
  "cliclack",
  "console",
- "regex",
+ "leakmask",
  "serde",
  "serde_json",
  "sha2",
@@ -544,6 +544,16 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "leakmask"
+version = "0.1.0"
+source = "git+https://github.com/maxkulish/leakmask?rev=1a4c65c137cd25ae5c1b9cad2f7ac7cb9412da0c#1a4c65c137cd25ae5c1b9cad2f7ac7cb9412da0c"
+dependencies = [
+ "regex",
+ "serde",
+ "toml",
 ]
 
 [[package]]
