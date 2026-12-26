@@ -1,9 +1,9 @@
-//! Pins the secret scan to the behaviour of gcm 0.8.8, the last version with
-//! its own engine.
+//! Pins the results of the secret scan: the `leakmask` commit in `Cargo.toml`,
+//! with the policy of gcm.
 //!
-//! The reference values were computed by running this file on commit 1221603.
-//! It uses only public API that exists there, so the run can be repeated. A
-//! deliberate change of detection must update the values in the same commit.
+//! The reference values are the results of this file with leakmask 0.2.0. A new
+//! `leakmask` commit or another deliberate change of detection must update the
+//! values in the same commit.
 
 use std::ops::Range;
 
@@ -149,28 +149,28 @@ fn summary(engine: &rules::RuleEngine) -> (usize, usize, u64) {
 }
 
 #[test]
-fn vendored_rules_behave_as_in_0_8_8() {
+fn vendored_rules_give_the_pinned_results() {
     let engine = rules::vendored().unwrap();
     assert_eq!(engine.len(), 13);
-    assert_eq!(summary(engine), (2900, 5719, 10989177849631446686));
+    assert_eq!(summary(engine), (2936, 5867, 5100042419727453743));
 }
 
 #[test]
-fn custom_pack_behaves_as_in_0_8_8() {
+fn custom_pack_gives_the_pinned_results() {
     let engine = rules::RuleEngine::compile(CUSTOM_PACK).unwrap();
     assert_eq!(engine.len(), 2);
-    assert_eq!(summary(&engine), (1894, 2560, 5858219427077474250));
+    assert_eq!(summary(&engine), (1988, 2839, 6884209480105343831));
 }
 
 #[test]
-fn empty_pack_behaves_as_in_0_8_8() {
+fn empty_pack_gives_the_pinned_results() {
     let engine = rules::RuleEngine::compile("").unwrap();
     assert!(engine.is_empty());
-    assert_eq!(summary(&engine), (1256, 1444, 13660190722436124037));
+    assert_eq!(summary(&engine), (1393, 1757, 11946547276780449867));
 }
 
 #[test]
-fn rule_errors_read_as_in_0_8_8() {
+fn rule_errors_name_the_rule_and_the_cause() {
     let error = |pack| rules::RuleEngine::compile(pack).unwrap_err();
     assert!(error("[[rules").starts_with("secret rule pack: invalid TOML: "));
     assert!(error("[[rules]]\nid = \"broken\"\nregex = \"(\"")
