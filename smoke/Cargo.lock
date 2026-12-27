@@ -555,8 +555,8 @@ dependencies = [
 
 [[package]]
 name = "leakmask"
-version = "0.2.0"
-source = "git+https://github.com/maxkulish/leakmask?rev=079af3a8319b59944859baaaeb03670846fa1a85#079af3a8319b59944859baaaeb03670846fa1a85"
+version = "0.4.2"
+source = "git+https://github.com/maxkulish/leakmask?rev=e5be1efe7988b46868af1326823c154edece6299#e5be1efe7988b46868af1326823c154edece6299"
 dependencies = [
  "regex",
  "serde",

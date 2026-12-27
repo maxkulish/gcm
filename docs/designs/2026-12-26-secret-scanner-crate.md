@@ -72,7 +72,7 @@ This boundary removes the deliberate exceptions. It does not make detection immu
 
 ## 6. Known defects of leakmask 0.1 and gcm
 
-All were confirmed on gcm 0.8.8. `leakmask` 0.2 fixes the first three groups, and gcm uses it. `leakmask` 0.3 fixes the last group, and gcm does not use it yet. The regression tests are in `tests/redaction.rs` of `leakmask`.
+All were confirmed on gcm 0.8.8. `leakmask` 0.2 fixes the first three groups. Versions 0.3 and 0.4 fix the last group. gcm uses 0.4.2, which has all of these fixes. The regression tests are in `tests/redaction.rs` of `leakmask`.
 
 | Group | Cases |
 |---|---|
@@ -89,7 +89,7 @@ Speed is not a defect, but it is known: a Unicode `\b` in the rules makes text w
 |---|---|---|
 | 1. Extract | `leakmask` 0.1 with the engine of gcm 0.8.8 | approved |
 | 2. gcm uses it | gcm 0.9.0; the old engine is deleted in the same PR | approved |
-| **3a. Correctness fixes** | the defects of section 6 | fixed in `leakmask` 0.2 and 0.3; gcm uses 0.2 |
+| **3a. Correctness fixes** | the defects of section 6 | fixed in `leakmask` 0.2 to 0.4; gcm uses 0.4.2 |
 | 3b. Public token formats | JWT, `Bearer`, private keys, connection URLs, more providers | separate decision with its own acceptance criteria |
 | Later | hint words in other languages, personal data, model-based detection | deferred |
 

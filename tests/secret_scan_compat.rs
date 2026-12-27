@@ -1,7 +1,7 @@
 //! Pins the results of the secret scan: the `leakmask` commit in `Cargo.toml`,
 //! with the policy of gcm.
 //!
-//! The reference values are the results of this file with leakmask 0.2.0. A new
+//! The reference values are the results of this file with leakmask 0.4.2. A new
 //! `leakmask` commit or another deliberate change of detection must update the
 //! values in the same commit.
 
@@ -152,21 +152,21 @@ fn summary(engine: &rules::RuleEngine) -> (usize, usize, u64) {
 fn vendored_rules_give_the_pinned_results() {
     let engine = rules::vendored().unwrap();
     assert_eq!(engine.len(), 13);
-    assert_eq!(summary(engine), (2936, 5867, 5100042419727453743));
+    assert_eq!(summary(engine), (2935, 5862, 10571849723939512245));
 }
 
 #[test]
 fn custom_pack_gives_the_pinned_results() {
     let engine = rules::RuleEngine::compile(CUSTOM_PACK).unwrap();
     assert_eq!(engine.len(), 2);
-    assert_eq!(summary(&engine), (1988, 2839, 6884209480105343831));
+    assert_eq!(summary(&engine), (1984, 2834, 8872127993467689181));
 }
 
 #[test]
 fn empty_pack_gives_the_pinned_results() {
     let engine = rules::RuleEngine::compile("").unwrap();
     assert!(engine.is_empty());
-    assert_eq!(summary(&engine), (1393, 1757, 11946547276780449867));
+    assert_eq!(summary(&engine), (1389, 1752, 17196594128168281177));
 }
 
 #[test]
