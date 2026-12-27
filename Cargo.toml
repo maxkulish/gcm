@@ -27,7 +27,7 @@ clap = { version = "4", features = ["derive"], optional = true }
 ureq = { version = "3", optional = true }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
-leakmask = { git = "https://github.com/maxkulish/leakmask", rev = "21433d61edca6cbdf933087669564869ff66fda1" }
+leakmask = { git = "https://github.com/maxkulish/leakmask", rev = "8d00ec647c3e039506845b38be99e2b568c79aae" }
 tempfile = "3"
 serde_json = "1"
 sha2 = { version = "0.11.0", optional = true }
