@@ -2,7 +2,7 @@ fn main() {}
 
 #[cfg(test)]
 mod smoke {
-    use gcm::config::{AutoPolicy, Config, ConflictConfig, ProviderConfig};
+    use gcm::config::{AutoPolicy, Config, ConflictConfig, ProviderConfig, DEFAULT_SECRET_SCAN};
     use gcm::paths::xdg_gcm_dir_from;
     use gcm::privacy::{detect, rules, ScanError, Scanner, SecretScanMode};
     use gcm::provider::{
@@ -112,6 +112,7 @@ mod smoke {
         let cfg = Config {
             version: 2,
             default: ProviderId::Groq,
+            secret_scan: DEFAULT_SECRET_SCAN,
             providers: vec![ProviderConfig {
                 id: ProviderId::Groq,
                 model: Some("llama-4.1-groq".into()),

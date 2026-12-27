@@ -5,7 +5,7 @@
 //! mock so the suite stays hermetic and fast.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::thread;
 
 const PROVIDER_ENV: &[&str] = &[
+    "GCM_SECRET_SCAN",
     "GROQ_API_KEY",
     "GEMINI_API_KEY",
     "OPENAI_API_KEY",
@@ -622,6 +623,152 @@ id = "ollama"
     assert!(
         stderr.contains("SecretDetected") || stderr.contains("secret scan"),
         "stderr: {stderr}"
+    );
+}
+
+/// Serves `responses` in order and returns the body of each request.
+fn capturing_ollama_server(responses: Vec<String>) -> (String, thread::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let handle = thread::spawn(move || {
+        let mut bodies = Vec::new();
+        for response in responses {
+            let (stream, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(stream);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("read header");
+                let line = line.trim_end().to_ascii_lowercase();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(value) = line.strip_prefix("content-length:") {
+                    length = value.trim().parse().expect("content length");
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).expect("read body");
+            bodies.push(String::from_utf8(body).expect("utf-8 body"));
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
+            write!(
+                reader.get_mut(),
+                "{head}\r\nContent-Length: {}\r\n\r\n{response}",
+                response.len()
+            )
+            .expect("write response");
+        }
+        bodies
+    });
+    (url, handle)
+}
+
+const TOKEN: &str = concat!("ghp", "_0123456789abcdefghijklmnopqrstuvwxyz");
+
+/// Runs `gcm resolve` on a file with one conflict and a token on the line above
+/// it, with `setting` in the config. Returns the output, the requests, and the
+/// file after the run.
+fn resolve_beside_a_token(setting: &str, answers: &[&str]) -> (Output, Vec<String>, String) {
+    let text = |value: &str| format!("token = {TOKEN}\n{value}\n");
+    let versions = ["base", "feature", "mainline"].map(text);
+    resolve_versions(&versions, setting, answers)
+}
+
+/// The same for the versions `[base, feature, mainline]` of the file.
+fn resolve_versions(
+    versions: &[String; 3],
+    setting: &str,
+    answers: &[&str],
+) -> (Output, Vec<String>, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    git_init(repo);
+    let write = |version: usize| fs::write(repo.join("f.txt"), &versions[version]).unwrap();
+    write(0);
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-q", "-m", "base"]);
+    let base = git_str(repo, &["branch", "--show-current"]);
+    git(repo, &["switch", "-q", "-c", "feature"]);
+    write(1);
+    git(repo, &["commit", "-qam", "feature"]);
+    git(repo, &["switch", "-q", &base]);
+    write(2);
+    git(repo, &["commit", "-qam", "mainline"]);
+    let _ = run_git(repo, &["merge", "feature"]);
+
+    let (url, server) =
+        capturing_ollama_server(answers.iter().map(|a| mock_resolve_response(a)).collect());
+    let cfg_dir = tempfile::tempdir().unwrap();
+    write_config(
+        cfg_dir.path(),
+        &format!("version = 2\ndefault = \"ollama\"\n{setting}\n[[providers]]\nid = \"ollama\"\n"),
+    );
+    let out = run_gcm(
+        repo,
+        cfg_dir.path(),
+        &[("GCM_OLLAMA_BASE_URL", &url)],
+        &["resolve", "--yes", "--no-finish", "--json"],
+    );
+    let requests = server.join().unwrap();
+    let after = fs::read_to_string(repo.join("f.txt")).unwrap();
+    (out, requests, after)
+}
+
+#[test]
+fn resolve_redacts_the_lines_around_a_conflict_by_default() {
+    let retry = "<<<<<<< HEAD\nx\n=======\n>>>>>>> feature\n";
+    let (out, requests, after) = resolve_beside_a_token("", &[retry, "resolved\n"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert!(!request.contains(TOKEN), "{request}");
+        assert!(request.contains("token = [REDACTED: secret]"), "{request}");
+    }
+    assert_eq!(after, format!("token = {TOKEN}\nresolved\n"));
+}
+
+#[test]
+fn resolve_hides_a_private_key_with_a_conflict_in_one_line() {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut state = 7u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ALPHABET[(state >> 58) as usize] as char
+    };
+    let lines: Vec<String> = (0..9).map(|_| (0..64).map(|_| next()).collect()).collect();
+    let versions = [4, 5, 6].map(|changed| {
+        let begin = concat!("-----BEGIN PRIVATE", " KEY-----");
+        let end = concat!("-----END PRIVATE", " KEY-----");
+        let (before, after) = (lines[..4].join("\n"), lines[7..].join("\n"));
+        format!("{begin}\n{before}\n{}\n{after}\n{end}\n", lines[changed])
+    });
+    let retry = "<<<<<<< HEAD\nx\n=======\n>>>>>>> feature\n";
+    let (_, requests, _) = resolve_versions(&versions, "", &[retry, "resolved\n"]);
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let shown = lines.iter().filter(|line| request.contains(*line)).count();
+        assert_eq!(shown, 0, "{request}");
+    }
+}
+
+#[test]
+fn resolve_sends_the_text_as_it_is_when_the_config_turns_the_scan_off() {
+    let (out, requests, _) = resolve_beside_a_token("secret_scan = \"off\"", &["resolved\n"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(requests[0].contains(TOKEN), "{}", requests[0]);
+}
+
+#[test]
+fn resolve_never_writes_a_redaction_marker_into_the_file() {
+    let (out, _, after) = resolve_beside_a_token("", &["key = [REDACTED: secret]\n"]);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["files"][0]["action"], "escalated", "{json}");
+    assert!(!after.contains("REDACTED"), "{after}");
+    assert!(
+        after.contains("<<<<<<<") && after.contains(TOKEN),
+        "{after}"
     );
 }
 

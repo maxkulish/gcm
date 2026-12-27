@@ -28,10 +28,11 @@ set GCM_VERTEX_PROJECT + run `gcloud auth application-default login`, or GCM_VER
 PRIVACY: gcm sends your working-tree diff and the content of untracked, non-gitignored\n\
 files to the configured LLM provider to generate the plan and commit messages.\n\
 Gitignored files (e.g. .env) are never sent. Repo-local .gcmignore/gcmignore patterns\n\
-exclude matching paths from analysis. Use --secret-scan=redact or abort to opt into\n\
-best-effort credential scanning before provider egress. With --provider=ollama and a\n\
-local model, nothing leaves the machine (zero-egress); an Ollama `:cloud` model routes\n\
-through Ollama Cloud and is NOT zero-egress. See the README for each provider's data policy.\n\
+exclude matching paths from analysis. Detected secrets are redacted before a request\n\
+(best effort); --secret-scan=abort stops instead, and off sends the text as it is.\n\
+With --provider=ollama and a local model, nothing leaves the machine (zero-egress);\n\
+an Ollama `:cloud` model routes through Ollama Cloud and is NOT zero-egress.\n\
+See the README for each provider's data policy.\n\
 \n\
 LOGGING: set GCM_LOG_LEVEL=off|error|warn|info|debug|trace (default warn, so retry\n\
 notices are visible; use off to silence them). The legacy GCM_DEBUG=1 shortcut still\n\
@@ -99,8 +100,8 @@ pub struct Cli {
     #[arg(long)]
     pub reconfigure: bool,
 
-    /// Optional pre-send secret scan: off (default), redact detected values, or abort
-    /// before any provider request. Overrides GCM_SECRET_SCAN.
+    /// Secret scan before a request: redact detected values (default), abort before any
+    /// provider request, or off. Overrides GCM_SECRET_SCAN and secret_scan in config.toml.
     #[arg(long, value_enum, global = true)]
     pub secret_scan: Option<SecretScanMode>,
 }

@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::privacy::{SecretScanMode, SECRET_SCAN_ENV};
 use crate::provider::{AuthMethod, ProviderId};
 
 /// On-disk config format version (mirrors `cache::CacheFile.version`). v2 (CLO-516)
@@ -41,6 +42,8 @@ pub const DEFAULT_OLLAMA_ENDPOINT: &str = "http://localhost:11434";
 /// short enough that an unresponsive endpoint never hangs the wizard.
 #[doc(hidden)]
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+/// The secret scan of the `gcm` binary when nothing sets it.
+pub const DEFAULT_SECRET_SCAN: SecretScanMode = SecretScanMode::Redact;
 
 /// Persisted configuration, written as TOML to `config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -49,6 +52,10 @@ pub struct Config {
     pub version: u32,
     /// Provider used when neither `--provider` nor `GCM_PROVIDER` is set.
     pub default: ProviderId,
+    /// Secret scan before a request. Bridged into `GCM_SECRET_SCAN` by
+    /// [`apply_to_env`] when that var is unset.
+    #[serde(default = "default_secret_scan")]
+    pub secret_scan: SecretScanMode,
     /// Every provider the user enabled during onboarding.
     pub providers: Vec<ProviderConfig>,
     /// Conflict-resolution settings for `gcm resolve` (CLO-531).
@@ -111,6 +118,10 @@ pub struct ConflictConfig {
     /// pre-loop behavior of stopping after one conflict. `0` is rejected.
     #[serde(default = "default_max_rounds")]
     pub max_rounds: u32,
+}
+
+fn default_secret_scan() -> SecretScanMode {
+    DEFAULT_SECRET_SCAN
 }
 
 fn default_conflict_temperature() -> f64 {
@@ -354,6 +365,8 @@ pub fn commented_reference() -> String {
     s.push_str("# (e.g. GCM_OPENAI_MODEL=…, OPENAI_API_KEY=…). An empty/absent `models`\n");
     s.push_str("# means unrestricted; set it via `gcm provider` to restrict usage.\n");
     s.push_str("#\n");
+    s.push_str("# secret_scan = \"redact\"   # before a request: redact, abort or off; or set GCM_SECRET_SCAN\n");
+    s.push_str("#\n");
     for id in all_providers() {
         let token = provider_token(id);
         let model = id.default_model();
@@ -505,6 +518,9 @@ pub fn env_plan(config: &Config, is_set: impl Fn(&str) -> bool) -> Vec<(&'static
     if !is_set("GCM_PROVIDER") {
         out.push(("GCM_PROVIDER", provider_token(config.default)));
     }
+    if !is_set(SECRET_SCAN_ENV) {
+        out.push((SECRET_SCAN_ENV, config.secret_scan.as_str().to_string()));
+    }
     out
 }
 
@@ -605,6 +621,7 @@ pub fn merge_provider_config(
     };
     Config {
         conflict: existing.map(|c| c.conflict.clone()).unwrap_or_default(),
+        secret_scan: existing.map_or(DEFAULT_SECRET_SCAN, |c| c.secret_scan),
         version: CONFIG_FORMAT_VERSION,
         default,
         providers,
@@ -642,6 +659,7 @@ pub fn build_config(enabled: &[ProviderConfig], default: ProviderId) -> Result<C
     }
     Ok(Config {
         conflict: ConflictConfig::default(),
+        secret_scan: DEFAULT_SECRET_SCAN,
         version: CONFIG_FORMAT_VERSION,
         default,
         providers: enabled.to_vec(),
@@ -861,6 +879,7 @@ pub fn non_tty_instructions() -> String {
 pub fn sample_toml_template() -> &'static str {
     "version = 2\n\
      default = \"groq\"\n\
+     secret_scan = \"redact\"   # before a request: redact, abort or off\n\
      \n\
      [[providers]]\n\
      id = \"groq\"\n\
@@ -1070,6 +1089,7 @@ mod tests {
     fn config_round_trips_toml() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![
@@ -1104,6 +1124,27 @@ mod tests {
             cfg.providers[1].endpoint.as_deref(),
             Some("http://localhost:11434")
         );
+    }
+
+    #[test]
+    fn secret_scan_is_on_when_the_file_does_not_set_it() {
+        let head = "version = 2\ndefault = \"groq\"\n";
+        let providers = "[[providers]]\nid = \"groq\"\n";
+        let cfg = parse_config(&format!("{head}{providers}")).unwrap();
+        assert_eq!(cfg.secret_scan, SecretScanMode::Redact);
+
+        for mode in ["off", "redact", "abort"] {
+            let line = format!("secret_scan = \"{mode}\"\n");
+            let cfg = parse_config(&format!("{head}{line}{providers}")).unwrap();
+            assert_eq!(cfg.secret_scan.as_str(), mode);
+            assert!(render_config(&cfg).unwrap().contains(&line));
+            let planned = (SECRET_SCAN_ENV, mode.to_string());
+            assert!(env_plan(&cfg, |_| false).contains(&planned));
+            assert!(!env_plan(&cfg, |name| name == SECRET_SCAN_ENV).contains(&planned));
+        }
+
+        let wrong = format!("{head}secret_scan = \"panic\"\n{providers}");
+        assert!(matches!(parse_config(&wrong), Err(LoadIssue::Malformed(_))));
     }
 
     #[test]
@@ -1242,6 +1283,7 @@ mod tests {
     fn apply_to_env_does_not_override_existing() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Groq,
             providers: vec![pc(ProviderId::Groq, Some("sk-inline"), None)],
@@ -1249,7 +1291,7 @@ mod tests {
         // GROQ_API_KEY already set -> not in the plan (env wins). GCM_PROVIDER
         // also pre-set -> not in the plan.
         let plan = env_plan(&cfg, |name| {
-            name == "GROQ_API_KEY" || name == "GCM_PROVIDER"
+            name == "GROQ_API_KEY" || name == "GCM_PROVIDER" || name == SECRET_SCAN_ENV
         });
         assert!(plan.is_empty(), "nothing overridden, got {plan:?}");
     }
@@ -1258,6 +1300,7 @@ mod tests {
     fn apply_to_env_sets_inline_key_endpoint_and_default() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Groq,
             providers: vec![
@@ -1276,6 +1319,7 @@ mod tests {
     fn apply_to_env_skips_ollama_url_when_ollama_host_set() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Ollama,
             providers: vec![pc(ProviderId::Ollama, None, Some("http://host:1234"))],
@@ -1289,6 +1333,7 @@ mod tests {
     fn env_plan_bridges_config_model_when_env_unset() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Openai,
             providers: vec![pcm(ProviderId::Openai, "gpt-x")],
@@ -1301,6 +1346,7 @@ mod tests {
     fn env_plan_yields_to_real_model_env_var() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Openai,
             providers: vec![pcm(ProviderId::Openai, "gpt-x")],
@@ -1314,6 +1360,7 @@ mod tests {
     fn env_plan_config_model_yields_to_google_alias_env() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Google,
             providers: vec![pcm(ProviderId::Google, "cfg-model")],
@@ -1333,6 +1380,7 @@ mod tests {
     fn env_plan_bridges_google_model_to_primary_var() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Google,
             providers: vec![pcm(ProviderId::Google, "gemini-x")],
@@ -1346,6 +1394,7 @@ mod tests {
     fn env_plan_bridges_vertex_project_and_location() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Vertex,
             providers: vec![ProviderConfig {
@@ -1399,6 +1448,7 @@ mod tests {
     fn render_config_includes_live_values_and_commented_reference() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pc(ProviderId::Openai, None, None)],
@@ -1427,6 +1477,7 @@ mod tests {
     fn config_round_trips_model_field() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcm(ProviderId::Openai, "gpt-5.6-terra")],
@@ -1491,6 +1542,7 @@ mod tests {
         let path = dir.path().join(CONFIG_FILE_NAME);
         let first = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![pc(ProviderId::Groq, Some("k1"), None)],
@@ -1498,6 +1550,7 @@ mod tests {
         save_to(&path, &first).unwrap();
         let second = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pc(ProviderId::Openai, Some("k2"), None)],
@@ -1563,6 +1616,7 @@ mod tests {
 
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Ollama,
             providers: vec![
@@ -1636,6 +1690,7 @@ mod tests {
     fn v2_config_round_trips_models() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcw(
@@ -1659,6 +1714,7 @@ mod tests {
         // is the current format (closes the version-write trap).
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: 1,
             default: ProviderId::Groq,
             providers: vec![pc(ProviderId::Groq, None, None)],
@@ -1672,6 +1728,7 @@ mod tests {
     fn model_is_enabled_empty_set_is_unrestricted() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![pc(ProviderId::Groq, None, None)], // models empty
@@ -1685,6 +1742,7 @@ mod tests {
     fn model_is_enabled_non_empty_set_enforces_membership() {
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcw(
@@ -1706,6 +1764,7 @@ mod tests {
         // the enabled set. Openai enabled ["gpt-5.6-terra"] -> gpt-5.6-luna is known.
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcw(
@@ -1753,6 +1812,7 @@ mod tests {
         // so the message keeps the enabled-set form instead of an empty "Known …".
         let cfg = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcw(
@@ -1771,6 +1831,7 @@ mod tests {
         // Ollama: a tagless `--model` matches an enabled `:latest` entry.
         let ollama = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Ollama,
             providers: vec![pcw(
@@ -1784,6 +1845,7 @@ mod tests {
         // Gemini: the `models/`-prefixed list value matches the bare resolved id.
         let gem = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Google,
             providers: vec![pcw(
@@ -1815,6 +1877,7 @@ mod tests {
     fn merge_provider_config_preserves_others_and_sets_default() {
         let existing = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![
@@ -1853,6 +1916,7 @@ mod tests {
                 mergiraf: false,
                 max_rounds: 3,
             },
+            secret_scan: SecretScanMode::Off,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![pcw(ProviderId::Groq, Some("g"), &["g"])],
@@ -1860,6 +1924,7 @@ mod tests {
         let updated = pcw(ProviderId::Groq, Some("g2"), &["g2"]);
         let merged = merge_provider_config(Some(&existing), updated, false);
         assert_eq!(merged.conflict, existing.conflict);
+        assert_eq!(merged.secret_scan, SecretScanMode::Off);
     }
 
     #[test]
@@ -1867,6 +1932,7 @@ mod tests {
         // append when absent
         let existing = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Groq,
             providers: vec![pc(ProviderId::Groq, Some("k"), None)],
@@ -1898,6 +1964,7 @@ mod tests {
         // ...against a prior config where openai had a whitelist + default model.
         let prev = Config {
             conflict: ConflictConfig::default(),
+            secret_scan: DEFAULT_SECRET_SCAN,
             version: CONFIG_FORMAT_VERSION,
             default: ProviderId::Openai,
             providers: vec![pcw(

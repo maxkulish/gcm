@@ -433,13 +433,18 @@ pub fn run_wizard() -> Result<Config, GcmError> {
 
     // Carry forward any enabled-model whitelist (and inline model default) the user
     // set previously via `gcm provider`, so this minimal wizard never erases it.
-    preserve_existing_models(&mut enabled, load().as_ref());
+    let existing = load();
+    preserve_existing_models(&mut enabled, existing.as_ref());
 
-    build_config(&enabled, default).map_err(|msg| {
+    let mut config = build_config(&enabled, default).map_err(|msg| {
         // Unreachable: `default` is chosen from `enabled`. Surfaced defensively.
         eprintln!("gcm: {msg}");
         GcmError::OnboardingRequired
-    })
+    })?;
+    if let Some(existing) = existing {
+        config.secret_scan = existing.secret_scan;
+    }
+    Ok(config)
 }
 
 /// Prompt for the Ollama endpoint (default offered), validate it, probe the

@@ -1,9 +1,11 @@
+use std::ops::Range;
 use std::path::Path;
 
+use crate::config;
 use crate::diff::{GatheredDiff, GroupingContext};
 use crate::error::GcmError;
 use crate::git::{ChangedFile, Repo};
-use gcm::privacy::{Scanner, SecretScanMode};
+use gcm::privacy::{Scanner, SecretScanMode, SECRET_SCAN_ENV};
 
 pub struct Privacy {
     filter: PathFilter,
@@ -11,15 +13,26 @@ pub struct Privacy {
 }
 
 impl Privacy {
+    /// The scan mode is the flag, else `GCM_SECRET_SCAN` (which also carries
+    /// `secret_scan` from `config.toml`), else [`config::DEFAULT_SECRET_SCAN`].
     pub fn load(repo: &Repo, cli_secret_scan: Option<SecretScanMode>) -> Result<Self, GcmError> {
-        let mode = SecretScanMode::resolve_with(cli_secret_scan, |key| std::env::var(key).ok())
-            .map_err(GcmError::from)?;
+        let mode = secret_scan_mode(cli_secret_scan, config::env_value(SECRET_SCAN_ENV))?;
         let scanner = Scanner::vendored(mode).map_err(GcmError::from)?;
 
         Ok(Self {
             filter: PathFilter::load(repo.root())?,
             scanner,
         })
+    }
+
+    #[cfg(test)]
+    pub fn with_mode(mode: SecretScanMode) -> Self {
+        Self {
+            filter: PathFilter {
+                patterns: Vec::new(),
+            },
+            scanner: Scanner::vendored(mode).unwrap(),
+        }
     }
 
     pub fn filter_changed(&self, changed: &[ChangedFile]) -> Vec<ChangedFile> {
@@ -50,6 +63,21 @@ impl Privacy {
     /// `gcm resolve` path can check hunk text before provider egress (CLO-531).
     pub fn scan_text(&self, text: String) -> Result<String, GcmError> {
         self.scanner.scan(text).map_err(GcmError::from)
+    }
+
+    /// The secrets in `text`, in every mode.
+    pub fn secret_ranges(&self, text: &str) -> Vec<Range<usize>> {
+        self.scanner.ranges(text)
+    }
+}
+
+fn secret_scan_mode(
+    flag: Option<SecretScanMode>,
+    env: Option<String>,
+) -> Result<SecretScanMode, GcmError> {
+    match env {
+        None => Ok(flag.unwrap_or(config::DEFAULT_SECRET_SCAN)),
+        env => SecretScanMode::resolve_with(flag, |_| env).map_err(GcmError::from),
     }
 }
 
@@ -232,6 +260,18 @@ mod tests {
         ];
         let kept = filter.filter_changed(&files);
         assert_eq!(kept, vec![changed("src/lib.rs")]);
+    }
+
+    #[test]
+    fn secret_scan_is_on_unless_the_flag_or_the_environment_sets_it() {
+        use SecretScanMode::{Abort, Off, Redact};
+        let env = |v: &str| Some(v.to_string());
+        assert_eq!(secret_scan_mode(None, None).unwrap(), Redact);
+        assert_eq!(secret_scan_mode(None, env("off")).unwrap(), Off);
+        assert_eq!(secret_scan_mode(Some(Off), None).unwrap(), Off);
+        assert_eq!(secret_scan_mode(Some(Off), env("abort")).unwrap(), Off);
+        assert_eq!(secret_scan_mode(None, env("abort")).unwrap(), Abort);
+        assert!(secret_scan_mode(None, env("panic")).is_err());
     }
 
     #[test]

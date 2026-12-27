@@ -7,6 +7,7 @@ pub mod classify;
 pub mod markers;
 pub mod mergiraf;
 pub mod prompt;
+mod redact;
 pub mod remote;
 pub use remote::run_resolve_remote_opt;
 pub mod report;
@@ -21,7 +22,6 @@ use crate::git::{ChangedFile, Repo};
 use crate::output;
 use crate::privacy::Privacy;
 use crate::provider::{ConflictHunk, Provider, Resolution, ResolveContext};
-use gcm::privacy::SecretScanMode;
 
 use crate::git::FinishOutcome;
 use classify::{classify, HunkResolution};
@@ -908,44 +908,22 @@ fn propose_file(
     let mut llm_count = 0;
     let mut escalated_count = 0;
 
+    // Only this copy is sent. `file` keeps the real values for the result.
+    let safe = if llm_indices.is_empty() {
+        file.clone()
+    } else {
+        redact::prepare_file(&file, privacy)?
+    };
+
     if !llm_indices.is_empty() {
-        // Privacy filter on hunk text before provider egress.
-        // Abort mode: fail if secrets detected. Redact mode: transform hunk text.
-        // Off mode: no filtering.
-        let scan_mode = privacy.secret_scan_mode();
-
-        // For Abort mode, pre-scan all hunks and fail before any provider call.
-        if scan_mode == SecretScanMode::Abort {
-            for i in &llm_indices {
-                let h = &file.hunks[*i];
-                let combined = format!("{}{}{}", h.base.as_deref().unwrap_or(""), h.ours, h.theirs);
-                privacy.scan_text(combined)?;
-            }
-        }
-
         let provider_hunks: Vec<ConflictHunk> = llm_indices
             .iter()
             .map(|i| {
-                let h = &file.hunks[*i];
-                if scan_mode == SecretScanMode::Redact {
-                    // Redact mode: transform hunk text to remove secrets.
-                    let base = h
-                        .base
-                        .as_ref()
-                        .map(|b| privacy.scan_text(b.clone()).unwrap_or_else(|_| b.clone()));
-                    let ours = privacy
-                        .scan_text(h.ours.clone())
-                        .unwrap_or_else(|_| h.ours.clone());
-                    let theirs = privacy
-                        .scan_text(h.theirs.clone())
-                        .unwrap_or_else(|_| h.theirs.clone());
-                    ConflictHunk { base, ours, theirs }
-                } else {
-                    ConflictHunk {
-                        base: h.base.clone(),
-                        ours: h.ours.clone(),
-                        theirs: h.theirs.clone(),
-                    }
+                let h = &safe.hunks[*i];
+                ConflictHunk {
+                    base: h.base.clone(),
+                    ours: h.ours.clone(),
+                    theirs: h.theirs.clone(),
                 }
             })
             .collect();
@@ -953,9 +931,10 @@ fn propose_file(
         let ctx = ResolveContext {
             path: path.to_string(),
             hunks: provider_hunks,
-            style_context: prompt::extract_style_context(&file),
+            style_context: prompt::extract_style_context(&safe),
             temperature: conflict.temperature,
         };
+        let ctx = redact::prepare_request(ctx, privacy)?;
 
         let budget = provider.diff_budget();
         let batches = batch_hunks(ctx, budget.total_bytes);
@@ -986,6 +965,12 @@ fn propose_file(
         for r in llm_results {
             if r.hunk_index < llm_indices.len() {
                 let original = llm_indices[r.hunk_index];
+                if redact::answer_holds_marker(&r.replacement, &file.hunks[original], privacy) {
+                    eprintln!(
+                        "gcm resolve: {path}: a resolution needs a secret that was redacted; resolve this conflict by hand"
+                    );
+                    continue;
+                }
                 resolutions[original] = Some(r.replacement);
             }
         }
@@ -1035,7 +1020,9 @@ fn propose_file(
         Err(first_failure) => {
             match attempt_validation_retry(
                 provider,
+                privacy,
                 &file,
+                &safe,
                 &resolutions,
                 &content,
                 conflict.temperature,
@@ -1077,8 +1064,6 @@ fn propose_file(
     })
 }
 
-// Privacy::secret_scan is now public via Privacy::secret_scan_mode.
-
 fn batch_hunks(ctx: ResolveContext, total_budget: usize) -> Vec<ResolveContext> {
     if ctx.hunks.is_empty() {
         return vec![ctx];
@@ -1113,9 +1098,12 @@ fn batch_hunks(ctx: ResolveContext, total_budget: usize) -> Vec<ResolveContext> 
     batches
 }
 
+#[allow(clippy::too_many_arguments)]
 fn attempt_validation_retry(
     provider: &dyn Provider,
+    privacy: &Privacy,
     file: &ConflictFile,
+    safe: &ConflictFile,
     resolutions: &[Option<String>],
     content: &str,
     temperature: f64,
@@ -1124,7 +1112,7 @@ fn attempt_validation_retry(
 ) -> Result<String, GcmError> {
     let mut retry_hunks = Vec::new();
     let mut retry_indices = Vec::new();
-    for (i, h) in file.hunks.iter().enumerate() {
+    for (i, h) in safe.hunks.iter().enumerate() {
         if let Some(text) = &resolutions[i] {
             if has_conflict_markers(text) {
                 retry_hunks.push(ConflictHunk {
@@ -1145,13 +1133,21 @@ fn attempt_validation_retry(
     let ctx = ResolveContext {
         path: path.to_string(),
         hunks: retry_hunks,
-        style_context: prompt::extract_style_context(file),
+        style_context: prompt::extract_style_context(safe),
         temperature,
     };
+    let ctx = redact::prepare_request(ctx, privacy)?;
     let fixed = provider.resolve_hunks(&ctx)?;
     let mut new_resolutions = resolutions.to_vec();
     for r in fixed {
         if r.hunk_index < retry_indices.len() {
+            let hunk = &file.hunks[retry_indices[r.hunk_index]];
+            if redact::answer_holds_marker(&r.replacement, hunk, privacy) {
+                return Err(GcmError::ResolutionEscalated {
+                    path: path.to_string(),
+                    reason: "the retry needs a secret that was redacted".to_string(),
+                });
+            }
             new_resolutions[retry_indices[r.hunk_index]] = Some(r.replacement);
         }
     }

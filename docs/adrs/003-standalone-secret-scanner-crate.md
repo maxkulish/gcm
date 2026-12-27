@@ -13,7 +13,7 @@ ADR-002 kept the scanner in the library target of gcm and named independent vers
 
 1. The engine, the rules and their tests live in [`leakmask`](https://github.com/maxkulish/leakmask), a public repository with its own versions, under Apache-2.0.
 2. gcm depends on it through Git, pinned by commit. Neither crate is on crates.io.
-3. The policy of gcm stays in gcm: scan modes, `GCM_SECRET_SCAN`, the allow pragma, diff metadata lines and ignored paths. `src/privacy/policy.rs` applies it to the findings.
+3. The policy of gcm stays in gcm: scan modes and their default, `GCM_SECRET_SCAN`, the allow pragma, diff metadata lines and ignored paths. `src/privacy/policy.rs` applies it to the findings.
 4. `gcm::privacy` stays as a thin layer over the crate. `config`, `provider`, `status` and `paths` stay under ADR-002.
 
 ## Breaking changes in gcm 0.9.0

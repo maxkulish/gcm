@@ -31,9 +31,11 @@ provider's data policy before use. This disclosure is also printed by `gcm --hel
 
 Add repo-local `.gcmignore` or `gcmignore` patterns to exclude additional paths from
 analysis and commits. The ignore files themselves are excluded from provider prompts.
-For best-effort credential scanning before provider egress, use
-`--secret-scan=redact` to replace detected values or `--secret-scan=abort` to stop
-before any provider request. The default is `off`.
+Before each request, gcm replaces detected secrets with `[REDACTED: secret]`. Your files
+and commits keep the real values. The scan is best effort. `--secret-scan=abort` stops
+before any provider request instead, and `--secret-scan=off` sends the text as it is. To
+change the default, set `secret_scan` in `config.toml` or `GCM_SECRET_SCAN`. A line that
+ends with `# gcm:allow` or `// gcm:allow` is not redacted.
 
 **Zero-egress option:** `--provider=ollama` talks to a local Ollama daemon (default
 `http://localhost:11434`), so with a local model **nothing leaves the machine** - the
@@ -172,7 +174,7 @@ gcm provider                     # interactively pick a provider, fetch + enable
 gcm status                       # show active providers, models, paths, and config sources (read-only)
 gcm status --json                # the same as a machine-readable JSON object
 gcm --reconfigure                # re-run the wizard (update keys/selection), then continue
-gcm --secret-scan=redact         # redact common credential-looking values before provider egress
+gcm --secret-scan=off            # send the text without the secret scan (default: redact)
 gcm --secret-scan=abort          # abort before provider egress when a credential-looking value is found
 gcm resolve                      # resolve merge/rebase/cherry-pick conflicts, stage + finish on Yes (see below)
 gcm resolve --dry-run            # preview the resolutions; write nothing
@@ -348,7 +350,7 @@ large diffs. A `*:cloud` model is proxied to Ollama Cloud and is **not** zero-eg
 | `GCM_GROQ_BASE_URL` / `GCM_GEMINI_BASE_URL` / `GCM_OPENAI_BASE_URL` / `GCM_ANTHROPIC_BASE_URL` / `GCM_OLLAMA_BASE_URL` | per-provider default | Override the API base URL |
 | `OLLAMA_HOST` | `localhost:11434` | Ollama daemon host (scheme/port auto-completed); `GCM_OLLAMA_BASE_URL` takes precedence |
 | `GCM_DIFF_TOTAL_BYTES` / `GCM_DIFF_PER_FILE_BYTES` | per-provider | Override the diff budget |
-| `GCM_SECRET_SCAN` | `off` | Optional pre-send scan: `off`, `redact`, or `abort` (flag `--secret-scan` wins) |
+| `GCM_SECRET_SCAN` | `redact` | Secret scan before a request: `redact`, `abort`, or `off` (flag `--secret-scan` wins; `secret_scan` in `config.toml` sets the default) |
 | `EDITOR` | `vim` | Editor for the `e` (edit) option |
 | `GCM_DEBUG` | (unset) | Legacy shortcut: when set to a non-empty, non-`0` value it enables debug-level logging (overridden by `GCM_LOG_LEVEL`) |
 | `GCM_LOG_LEVEL` | `warn` | Logging level: `off`, `error`, `warn`, `info`, `debug`, `trace`. Precedence over `GCM_DEBUG`; all logs go to stderr. Set `off` to silence retry notices |
@@ -361,8 +363,8 @@ large diffs. A `*:cloud` model is proxied to Ollama Cloud and is **not** zero-eg
 The persisted config lives in `config.toml` (TOML, `0600`) inside the OS config dir -
 `~/.config/gcm/config.toml` (Linux, honoring `XDG_CONFIG_HOME`) or
 `~/Library/Application Support/gcm/config.toml` (macOS) - or under `$GCM_CONFIG` when set.
-It records the enabled providers, the default, optional inline keys, and the Ollama
-endpoint. See [First-run setup](#first-run-setup).
+It records the enabled providers, the default, the secret scan (`secret_scan`), optional
+inline keys, and the Ollama endpoint. See [First-run setup](#first-run-setup).
 
 ### Exit codes
 
@@ -482,8 +484,10 @@ mergiraf = true
 max_rounds = 10
 ```
 
-`.gcmignore` and `--secret-scan` apply to conflict resolution exactly as they do to the
-commit flow.
+`.gcmignore` and the secret scan apply to conflict resolution too. gcm scans the complete
+file, with the lines around the conflicts, before it sends a part of it. With
+`--secret-scan=abort`, a secret anywhere in the file stops the run. With `redact`, gcm
+leaves a conflict for you when the answer holds a redacted value.
 
 ## Behavior notes
 

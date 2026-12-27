@@ -591,6 +591,7 @@ mod tests {
             default,
             providers,
             conflict: ConflictConfig::default(),
+            secret_scan: crate::config::DEFAULT_SECRET_SCAN,
         }
     }
 
