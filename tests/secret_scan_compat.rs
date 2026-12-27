@@ -1,7 +1,7 @@
 //! Pins the results of the secret scan: the `leakmask` commit in `Cargo.toml`,
 //! with the policy of gcm.
 //!
-//! The reference values are the results of this file with leakmask 0.4.2. A new
+//! The reference values are the results of this file with leakmask 0.4.4. A new
 //! `leakmask` commit or another deliberate change of detection must update the
 //! values in the same commit.
 
