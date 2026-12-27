@@ -187,4 +187,29 @@ mod tests {
         assert_eq!(ranges.len(), 1);
         assert_eq!(&text[ranges[0].clone()], "ijklmnop");
     }
+
+    // The pragma on a key line covers that line. On the BEGIN line it covers the
+    // whole key.
+    #[test]
+    fn a_pragma_in_a_private_key_shows_only_its_own_line() {
+        let first = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKB";
+        let second = "k9VqpM2rTnW5yXzAeRt6UuIoP3sDfGh7JkLzXcVbNm1QwErTyUiOpAsDfGhJkL8Z";
+        let end = "-----END PRIVATE KEY-----";
+        let hidden = |text: &str| {
+            let ranges = secret_ranges(text, rules::vendored().unwrap());
+            [first, second, "Qw7ErTyU3io="].map(|line| {
+                let start = text.find(line).unwrap();
+                ranges
+                    .iter()
+                    .any(|r| r.start <= start && start + line.len() <= r.end)
+            })
+        };
+        for pragma in ["# gcm:allow", "// gcm:allow"] {
+            let key = format!("+{first} {pragma}\n+{second}\n+Qw7ErTyU3io=\n+{end}\n");
+            assert_eq!(hidden(&key), [false, true, true]);
+            let begin = "+-----BEGIN PRIVATE KEY-----";
+            assert_eq!(hidden(&format!("{begin}\n{key}")), [true; 3]);
+            assert_eq!(hidden(&format!("{begin} {pragma}\n{key}")), [false; 3]);
+        }
+    }
 }

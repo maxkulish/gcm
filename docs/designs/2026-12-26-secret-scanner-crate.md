@@ -72,7 +72,7 @@ This boundary removes the deliberate exceptions. It does not make detection immu
 
 ## 6. Known defects of leakmask 0.1 and gcm
 
-All were confirmed on gcm 0.8.8. `leakmask` 0.2 fixes the first three groups. Versions 0.3 and 0.4 fix the last group. gcm uses 0.4.4, which has all of these fixes. The regression tests are in `tests/redaction.rs` of `leakmask`.
+All were confirmed on gcm 0.8.8. `leakmask` 0.2 fixes the first three groups. Versions 0.3 and 0.4 fix the last group. gcm uses 0.5.0, which has all of these fixes. The regression tests are in `tests/redaction.rs` of `leakmask`.
 
 | Group | Cases |
 |---|---|
@@ -89,8 +89,8 @@ Speed is not a defect, but it is known: a Unicode `\b` in the rules makes text w
 |---|---|---|
 | 1. Extract | `leakmask` 0.1 with the engine of gcm 0.8.8 | approved |
 | 2. gcm uses it | gcm 0.9.0; the old engine is deleted in the same PR | approved |
-| **3a. Correctness fixes** | the defects of section 6 | fixed in `leakmask` 0.2 to 0.4; gcm uses 0.4.4 |
-| 3b. Public token formats | JWT, `Bearer`, private keys, connection URLs, more providers | separate decision with its own acceptance criteria |
+| **3a. Correctness fixes** | the defects of section 6 | fixed in `leakmask` 0.2 to 0.4 |
+| 3b. Public token formats | JWT, `Bearer`, private keys, connection URLs, more providers | in `leakmask` 0.5; gcm uses 0.5.0 |
 | Later | hint words in other languages, personal data, model-based detection | deferred |
 
 Rules for the later phases:
@@ -111,4 +111,4 @@ Two libraries ran on 40 synthetic secrets and 18 harmless texts, written to find
 
 Neither replaces the engine, because neither found a named password such as `DB_PASSWORD=...`. Other libraries were not run. `redact-secret` is worth another look when it reaches 1.0.
 
-**Licence.** `leakmask` is Apache-2.0. Each of the 13 rules was compared with gitleaks (MIT) and Kingfisher (Apache-2.0) at their last revisions before the transcription on 2026-06-23. The Kingfisher files in question are not on its list of rules from other projects. `THIRD_PARTY.md` in `leakmask` holds the table and the notices. Newer Kingfisher releases also carry CC-BY-SA-4.0 material.
+**Licence.** `leakmask` is Apache-2.0. Each of the first 13 rules was compared with gitleaks (MIT) and Kingfisher (Apache-2.0) at their last revisions before the transcription on 2026-06-23. The Kingfisher files in question are not on its list of rules from other projects. `THIRD_PARTY.md` in `leakmask` holds the table and the notices. Newer Kingfisher releases also carry CC-BY-SA-4.0 material.

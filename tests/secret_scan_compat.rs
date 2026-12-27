@@ -1,7 +1,7 @@
 //! Pins the results of the secret scan: the `leakmask` commit in `Cargo.toml`,
 //! with the policy of gcm.
 //!
-//! The reference values are the results of this file with leakmask 0.4.4. A new
+//! The reference values are the results of this file with leakmask 0.5.0. A new
 //! `leakmask` commit or another deliberate change of detection must update the
 //! values in the same commit.
 
@@ -151,7 +151,7 @@ fn summary(engine: &rules::RuleEngine) -> (usize, usize, u64) {
 #[test]
 fn vendored_rules_give_the_pinned_results() {
     let engine = rules::vendored().unwrap();
-    assert_eq!(engine.len(), 13);
+    assert_eq!(engine.len(), 54);
     assert_eq!(summary(engine), (2935, 5862, 10571849723939512245));
 }
 
