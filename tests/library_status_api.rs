@@ -66,6 +66,7 @@ fn library_status_api_uses_config_file_model_when_env_unset() {
             location: None,
         }],
         conflict: Default::default(),
+        secret_scan: gcm::config::DEFAULT_SECRET_SCAN,
     };
 
     let env = HashMap::from([("GROQ_API_KEY", "sk-groq")]);

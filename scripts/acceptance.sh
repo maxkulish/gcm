@@ -13,6 +13,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${GCM_BIN:-$ROOT/target/release/gcm}"
 # Keep retry backoff sub-millisecond so the 429/5xx retry cases (CLO-488) run fast.
 export GCM_RETRY_BASE_MS="${GCM_RETRY_BASE_MS:-1}"
+unset GCM_SECRET_SCAN
 PASS=0
 FAIL=0
 SKIP=0
@@ -271,6 +272,18 @@ printf 'API_KEY=supersecretvalue12345\n' > "$d/creds.txt"
 grep -q "supersecretvalue12345" "$CAPTURE" && bad "secret value reached provider in redact mode" || ok "secret value redacted"
 grep -Fq "[REDACTED: secret]" "$CAPTURE" && ok "redaction marker present" || bad "redaction marker missing"
 rm -rf "$d"
+
+note "AC-S2b: the scan is on by default; the config and the environment turn it off"
+d="$(new_repo)"
+printf 'API_KEY=supersecretvalue12345\n' > "$d/creds.txt"
+cfg="$(mktemp -d)"
+printf 'version = 2\ndefault = "groq"\nsecret_scan = "off"\n[[providers]]\nid = "groq"\n' > "$cfg/config.toml"
+chmod 600 "$cfg/config.toml"
+scan_run() { : > "$CAPTURE"; ( cd "$d" && env GROQ_API_KEY=dummy GCM_GROQ_BASE_URL="$MOCK_URL" "$@" "$BIN" --all --dry-run >/tmp/gcm-out 2>&1 ); }
+scan_run && ! grep -q "supersecretvalue12345" "$CAPTURE" && grep -Fq "[REDACTED: secret]" "$CAPTURE" && ok "redacted without a setting" || bad "secret sent without a setting: $(cat /tmp/gcm-out)"
+scan_run GCM_CONFIG="$cfg" && grep -q "supersecretvalue12345" "$CAPTURE" && ok "config turns the scan off" || bad "config setting ignored: $(cat /tmp/gcm-out)"
+scan_run GCM_CONFIG="$cfg" GCM_SECRET_SCAN=redact && ! grep -q "supersecretvalue12345" "$CAPTURE" && ok "environment wins over the config" || bad "environment ignored: $(cat /tmp/gcm-out)"
+rm -rf "$d" "$cfg"
 
 note "AC-S3 (CLO-490): --secret-scan=abort blocks egress"
 d="$(new_repo)"

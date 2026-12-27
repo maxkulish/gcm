@@ -5,9 +5,12 @@ pub mod rules;
 use std::fmt;
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
 pub const SECRET_SCAN_ENV: &str = "GCM_SECRET_SCAN";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 #[cfg_attr(feature = "clap", value(rename_all = "lower"))]
 pub enum SecretScanMode {
@@ -30,6 +33,15 @@ impl SecretScanMode {
         };
 
         Self::parse(&raw)
+    }
+
+    /// The name that [`Self::parse`] reads.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Redact => "redact",
+            Self::Abort => "abort",
+        }
     }
 
     pub fn parse(raw: &str) -> Result<Self, ScanError> {
